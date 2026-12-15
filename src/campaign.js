@@ -1,3 +1,5 @@
+import {limitPitch,wrapYaw} from './camera-look.js';
+
 export const SAVE_KEY='houyi-world-v1';
 export const WORLD_RADIUS=185;
 export const VILLAGE_RADIUS=25;
@@ -43,7 +45,7 @@ export class Campaign {
     this.stats.hits=Math.min(this.stats.hits,this.stats.shots);
     const p=data.position;
     this.position=p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&distance(p)<WORLD_RADIUS-1?{x:p.x,y:2.3,z:p.z}:{x:0,y:2.3,z:7};
-    this.yaw=finite(data.yaw);this.pitch=Math.max(-.8,Math.min(1.3,finite(data.pitch,.02)));
+    this.yaw=wrapYaw(finite(data.yaw));this.pitch=limitPitch(finite(data.pitch,.02));
     this.completed=data.completed===true&&this.ready;
     this.health=this.maxHealth;
     this.waypointId=['village',...REGIONS.map(r=>r.id)].includes(data.waypointId)?data.waypointId:'village';
@@ -73,7 +75,7 @@ export class Campaign {
     return newlyReported;
   }
   respawn(){this.stats.deaths++;this.health=this.maxHealth;this.position={x:0,y:2.3,z:7};this.yaw=0;this.pitch=.02;return this.position;}
-  checkpoint(position,yaw,pitch){this.position={x:position.x,y:2.3,z:position.z};this.yaw=yaw;this.pitch=pitch;}
+  checkpoint(position,yaw,pitch){this.position={x:position.x,y:2.3,z:position.z};this.yaw=wrapYaw(yaw);this.pitch=limitPitch(pitch);}
   serialize(){return {version:1,prologueDone:this.prologueDone,quests:this.quests,fallen:[...this.fallen],met:{...this.met},stats:{...this.stats},position:{...this.position},yaw:this.yaw,pitch:this.pitch,waypointId:this.waypointId,completed:this.completed};}
 }
 export function readSave(storage){try{const parsed=JSON.parse(storage.getItem(SAVE_KEY));return parsed?.version===1&&parsed.prologueDone===true?new Campaign(parsed):null;}catch{return null;}}

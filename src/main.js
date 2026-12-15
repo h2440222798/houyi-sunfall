@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import {World} from './world.js';
+import {LookInput,limitPitch,turnTowards} from './camera-look.js';
 import {seedRandom} from './carving.js';
 import {Soundscape} from './audio.js';
 import {GameState,Prologue,SCRIPT,EQUIP_SECONDS,HEAVEN_EDGE,BASE_FOV,fallingFov} from './story.js';
@@ -33,12 +34,13 @@ function boot(){
   let campaign=new Campaign(),suns=new GlobalSunManager(),screen='menu',currentState=GameState.EXPLORE;
   let bosses=new Map(),encounter=null,savedJourney=null,saveClock=0,saveUnavailable=false,finalNotified=false;
   let draw=false,drawTime=0,chargeReady=false,focused=false,cooldown=0,recoil=0,arrowType='normal',ropeCooldown=0;
-  let inputMode='locked',dragging=false,dragX=0,dragY=0,assistance=true,tapDraw=false,peaceful=false,autoRun=false;
+  const look=new LookInput();
+  let inputMode='locked',centeringAltar=false,assistance=true,tapDraw=false,peaceful=false,autoRun=false;
   let time=0,frameTime=performance.now(),accumulator=0,yaw=0,pitch=.02;
   const frameMetrics={frames:0,seconds:0,over50ms:0,maxMs:0};
   let narrativeTime=0,toastTime=0,shake=0,flash=0,damageFlash=0,hitMarker=0,dashTime=0,dashCooldown=0;
   let landingElapsed=2,landingSpoken=false,landingImpact=false,edgeGustPlayed=false,fallElapsed=0,fallStartY=2.1,footstepTime=0;
-  let finalCameraFrom=null,finalYawFrom=0,finalPitchFrom=0;
+  let finalCameraFrom=null;
   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const keys=new Set(),interactionKeys=new Set(),velocity=new THREE.Vector3(),dashDirection=new THREE.Vector3();
   const direction=new THREE.Vector3(),right=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),temp=new THREE.Vector3(),ray=new THREE.Ray();
@@ -49,7 +51,7 @@ function boot(){
   inputSettings.innerHTML='<label><input id="tap-draw" type="checkbox" /> 点按射箭</label><label><input id="drag-mode" type="checkbox" /> 拖拽视角</label><label><input id="peaceful" type="checkbox" /> 免伤练习</label>';
   document.querySelector('#pause .settings').after(inputSettings);
   $('tap-draw').addEventListener('change',e=>{tapDraw=e.target.checked;cancelDraw();updateInputHint();});
-  $('drag-mode').addEventListener('change',e=>{inputMode=e.target.checked?'drag':'locked';updateInputHint();});
+  $('drag-mode').addEventListener('change',e=>{inputMode=e.target.checked?'drag':'locked';resetLook();updateInputHint();});
   $('peaceful').addEventListener('change',e=>{peaceful=e.target.checked;});
   const exploration=()=>currentState===GameState.EXPLORE;
   const fireAllowed=()=>canFire({screen,state:currentState,landing:landingElapsed,endingActive:ending.active||ending.finished,health:campaign.health});
@@ -60,15 +62,31 @@ function boot(){
   function clearSubtitle(){narrativeTime=0;$('narration').style.opacity=0;sound.cancelNarration();}
   function cancelDraw(){draw=false;drawTime=0;chargeReady=false;focused=false;}
   function resetArrows(){arrows.forEach(a=>{a.active=false;a.object.visible=false;});accumulator=0;}
-  function clearInput(){cancelDraw();keys.clear();interactionKeys.clear();velocity.set(0,0,0);dragging=false;autoRun=false;dashTime=0;}
+  function resetLook(){look.reset(performance.now());}
+  function clearInput(){cancelDraw();keys.clear();interactionKeys.clear();velocity.set(0,0,0);resetLook();autoRun=false;dashTime=0;}
+  function updateLook(dt){
+    const delta=look.take(dt,focused);
+    if(delta){
+      yaw+=delta.yaw;pitch=limitPitch(pitch+delta.pitch);
+    }
+    if(delta||keys.has('ArrowLeft')||keys.has('ArrowRight'))centeringAltar=false;
+  }
   function releaseCapture(){if(document.pointerLockElement===canvas)document.exitPointerLock();}
   function updateInputHint(){
     $('drag-mode').checked=inputMode==='drag';show('input-hint',screen==='playing'&&inputMode==='drag'&&currentState!==GameState.FALLING&&currentState!==GameState.ENDING);
     $('input-hint').textContent=currentState===GameState.HEAVEN?'拖动环顾 · WASD 前行 · 按住 F 接弓':tapDraw?'拖动转向 · 点按 F 上弦，再按 F 放箭':'拖动转向 · 按住 F 蓄力，松开放箭';
     $('charge-label').textContent=tapDraw?'点按上弦 · 再次点按放箭':'按住左键 / F · 松开放箭';
   }
-  function useDrag(){inputMode='drag';updateInputHint();toast('已启用拖拽视角 · 鼠标拖动环顾，F 键执弓',4);}
-  function requestCapture(){if(inputMode==='drag'){updateInputHint();return;}try{const promise=canvas.requestPointerLock();promise?.catch(()=>useDrag());}catch{useDrag();}}
+  function useDrag(){
+    if(screen!=='playing'||inputMode==='drag'||document.pointerLockElement===canvas)return;
+    resetLook();inputMode='drag';updateInputHint();
+    toast('已启用拖拽视角 · 鼠标拖动环顾，F 键执弓',4);
+  }
+  function requestCapture(){
+    resetLook();
+    if(inputMode==='drag'){updateInputHint();return;}
+    try{canvas.requestPointerLock()?.catch(useDrag);}catch{useDrag();}
+  }
   function save(){
     if(!campaign.prologueDone)return;
     if(currentState!==GameState.ENDING)campaign.checkpoint(camera.position,yaw,pitch);
@@ -85,7 +103,7 @@ function boot(){
     Object.assign(frameMetrics,{frames:0,seconds:0,over50ms:0,maxMs:0});
     campaign=saved?new Campaign(saved.serialize()):new Campaign();suns=new GlobalSunManager({fallen:campaign.fallen});
     bosses=new Map(REGIONS.map(r=>{const boss=createBoss(r.id);if(campaign.quests[r.id].slain){boss.hp=0;boss.phase='defeated';boss.defeatTime=10;}return [r.id,boss];}));
-    encounter=null;ending.reset();prologue.reset();fade.reset();clearInput();clearSubtitle();resetArrows();
+    encounter=null;centeringAltar=false;ending.reset();prologue.reset();fade.reset();clearInput();clearSubtitle();resetArrows();
     world.enterEarth();world.reset();world.leaveRegion();solarView.update([],time);
     cooldown=0;recoil=0;ropeCooldown=0;arrowType='normal';dashCooldown=0;shake=0;flash=0;damageFlash=0;hitMarker=0;finalNotified=false;saveClock=0;
     landingElapsed=2;landingSpoken=false;landingImpact=false;edgeGustPlayed=false;fallElapsed=0;footstepTime=0;
@@ -257,7 +275,7 @@ function boot(){
     const events=prologue.update(dt,{x:camera.position.x,z:camera.position.z,holding:interactionKeys.size>0});
     for(const event of events){
       if(event==='narrator'){
-        autoRun=false;velocity.set(0,0,0);yaw=0;pitch=.12;camera.rotation.set(pitch,yaw,0);
+        autoRun=false;velocity.set(0,0,0);centeringAltar=true;
         $('objective').textContent='听见人间';$('objective-copy').textContent='十日齐出。天命，将从这里降下。';sayLine('narrator');
       }else if(event==='offer'){
         world.offerBow();sound.summon();sayLine('emperor');$('objective').textContent='帝俊赐弓';$('objective-copy').textContent='彤弓素矰，悬于光中。';
@@ -272,13 +290,17 @@ function boot(){
         $('heaven-guide').innerHTML='<kbd>WASD / R</kbd> 走向前方缺口 <span>·</span> <kbd>鼠标</kbd> 环顾 <span>·</span> <kbd>Esc</kbd> 暂停';
         $('input-hint').textContent='神弓已在手 · 沿石板向前走入云海';
       }else if(event==='fall'){
-        currentState=GameState.FALLING;fallElapsed=0;fallStartY=camera.position.y;clearSubtitle();cancelDraw();keys.clear();interactionKeys.clear();velocity.set(0,0,0);
+        currentState=GameState.FALLING;fallElapsed=0;fallStartY=camera.position.y;clearSubtitle();clearInput();
         show('hud',false);show('story-interaction',false);show('claim-nudge',false);toastTime=0;$('toast').classList.remove('visible');fade.startFall();sound.setEnvironment('falling');
       }
     }
     const percent=Math.round(prologue.claimProgress*100);$('claim-progress').style.setProperty('--progress',`${percent}%`);$('claim-progress').querySelector('i').style.width=`${percent}%`;$('claim-progress').setAttribute('aria-valuenow',percent);
     show('claim-nudge',prologue.needsClaimHint);
     if(prologue.beat==='departure'&&camera.position.z<-1.8&&!edgeGustPlayed){edgeGustPlayed=true;sound.edgeGust();}
+    if(centeringAltar){
+      const next=turnTowards(yaw,pitch,0,.12,dt);
+      yaw=next.yaw;pitch=next.pitch;centeringAltar=!next.done;
+    }
     if(keys.has('ArrowLeft'))yaw+=dt*.7;if(keys.has('ArrowRight'))yaw-=dt*.7;
     const nod=prologue.beat==='equipping'&&!reducedMotion?-.075*Math.sin(Math.min(1,prologue.elapsed/EQUIP_SECONDS)*Math.PI):0;
     camera.rotation.set(pitch+nod,yaw,0);camera.fov=THREE.MathUtils.damp(camera.fov,BASE_FOV,6,dt);camera.updateProjectionMatrix();
@@ -287,7 +309,7 @@ function boot(){
     fallElapsed+=dt;camera.position.y=fallStartY-18*fallElapsed*fallElapsed;camera.rotation.x=THREE.MathUtils.lerp(pitch,-.65,Math.min(1,fallElapsed));camera.fov=fallingFov(fallElapsed,reducedMotion);camera.updateProjectionMatrix();
     if(fade.update(dt)==='covered'){
       if(!prologue.land())return;world.enterEarth();currentState=GameState.EXPLORE;campaign.prologueDone=true;clearInput();resetArrows();
-      yaw=0;pitch=.02;camera.position.set(0,.95,7);camera.fov=BASE_FOV;camera.updateProjectionMatrix();landingElapsed=0;landingImpact=false;landingSpoken=false;
+      yaw=0;pitch=.02;camera.rotation.set(pitch,yaw,0);camera.position.set(0,.95,7);camera.fov=BASE_FOV;camera.updateProjectionMatrix();landingElapsed=0;landingImpact=false;landingSpoken=false;
       sound.setEnvironment('earth');fade.reveal();show('hud');updateMission();updateStats();save();
     }
   }
@@ -370,7 +392,7 @@ function boot(){
     if(!finalNotified){finalNotified=true;campaign.setWaypoint('village');toast('九日已落，三妖伏诛。最后的光，正在村庄等你。',7);updateMission();save();}
     if(!ending.start({bossesDefeated:campaign.slainCount,fallenSuns:campaign.fallen.length},camera.position))return;
     currentState=GameState.ENDING;clearInput();resetArrows();clearSubtitle();solarView.update([],time);world.leaveRegion();encounter=null;
-    finalCameraFrom=camera.position.clone();finalYawFrom=yaw;finalPitchFrom=pitch;world.startFinale(index);ending.setVoiceDurations(sound.voiceDurations());
+    finalCameraFrom=camera.position.clone();world.startFinale(index);ending.setVoiceDurations(sound.voiceDurations());
     for(const id of ['danger','boss-status','boss-direction','jinwu-status','npc-prompt','target-label','input-hint'])show(id,false);
     updateMission();
   }
@@ -389,8 +411,10 @@ function boot(){
     const target=world.finaleTarget,dx=target.x-camera.position.x,dz=target.z-camera.position.z;
     let targetPitch=Math.atan2(target.y-camera.position.y,Math.hypot(dx,dz)),targetYaw=Math.atan2(-dx,-dz);
     if(ending.phase==='lower')targetPitch=THREE.MathUtils.lerp(targetPitch,-1.02,THREE.MathUtils.smoothstep(p,0,1));
-    if(['renewal','black','epilogue'].includes(ending.phase))targetPitch=THREE.MathUtils.lerp(-1.02,.35,Math.min(1,ending.elapsed/2.4));
-    if(ending.phase==='descent'){yaw=THREE.MathUtils.lerp(finalYawFrom,targetYaw,Math.min(1,p*3));pitch=THREE.MathUtils.lerp(finalPitchFrom,targetPitch,Math.min(1,p*3));}else{yaw=targetYaw;pitch=THREE.MathUtils.damp(pitch,targetPitch,7,dt);}
+    if(ending.phase==='renewal')targetPitch=THREE.MathUtils.lerp(-1.02,.35,Math.min(1,ending.elapsed/2.4));
+    if(ending.phase==='black'||ending.phase==='epilogue')targetPitch=.35;
+    const next=turnTowards(yaw,pitch,targetYaw,targetPitch,dt);
+    yaw=next.yaw;pitch=next.pitch;
     camera.rotation.set(pitch,yaw,0);camera.fov=THREE.MathUtils.damp(camera.fov,ending.phase==='aim'?65:BASE_FOV,4,dt);camera.updateProjectionMatrix();
     show('story-interaction',ending.phase==='aim');show('claim-progress',false);$('story-prompt').textContent='按住左键，射出最后一箭';$('story-prompt-detail').textContent='也可按住 F';
     $('fade-overlay').style.backgroundColor='#000';$('fade-overlay').style.opacity=ending.blackOpacity;
@@ -414,17 +438,33 @@ function boot(){
     if(currentState===GameState.ENDING){if(e.button===0)interactionKeys.add('mouse');return;}
     if(currentState===GameState.HEAVEN&&prologue.beat==='claim'&&e.button===0){interactionKeys.add('mouse');return;}
     if(e.button===2){selectArrow('rope');return;}
-    if(inputMode==='drag'&&e.button===0){dragging=true;dragX=e.clientX;dragY=e.clientY;canvas.setPointerCapture(e.pointerId);return;}
+    if(inputMode==='drag'&&e.button===0){
+      if(look.beginDrag(e))canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     if(e.button===0){if(tapDraw&&draw)shoot();else beginDraw();}
   });
-  document.addEventListener('pointerup',e=>{if(e.button===0){interactionKeys.delete('mouse');dragging=false;if(inputMode==='locked'&&!tapDraw)shoot();}});
-  canvas.addEventListener('pointercancel',()=>{interactionKeys.delete('mouse');dragging=false;cancelDraw();});
-  document.addEventListener('pointermove',e=>{
-    if(screen!=='playing'||[GameState.FALLING,GameState.ENDING].includes(currentState))return;
-    let dx=0,dy=0;if(document.pointerLockElement===canvas){dx=e.movementX;dy=e.movementY;}else if(inputMode==='drag'&&dragging){dx=e.clientX-dragX;dy=e.clientY-dragY;dragX=e.clientX;dragY=e.clientY;}else return;
-    const sensitivity=focused?.0012:.0021;yaw-=dx*sensitivity;pitch=clamp(pitch-dy*sensitivity,-1.25,1.48);
+  document.addEventListener('pointerup',e=>{
+    if(e.button!==0)return;
+    look.endDrag(e.pointerId);interactionKeys.delete('mouse');
+    if(inputMode==='locked'&&!tapDraw)shoot();
   });
-  document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement!==canvas&&screen==='playing'&&inputMode==='locked')pause();});
+  canvas.addEventListener('pointercancel',e=>{
+    if(look.drag&&look.drag.id!==e.pointerId)return;
+    resetLook();interactionKeys.delete('mouse');cancelDraw();
+  });
+  canvas.addEventListener('lostpointercapture',e=>{
+    if(look.drag?.id===e.pointerId)resetLook();
+  });
+  document.addEventListener('pointermove',e=>{
+    if(screen!=='playing'||currentState===GameState.FALLING||currentState===GameState.ENDING)return;
+    if(inputMode==='drag')look.move(e,false);
+    else if(document.pointerLockElement===canvas)look.move(e,true);
+  });
+  document.addEventListener('pointerlockchange',()=>{
+    resetLook();
+    if(document.pointerLockElement!==canvas&&screen==='playing'&&inputMode==='locked')pause();
+  });
   document.addEventListener('pointerlockerror',useDrag);
   document.addEventListener('keydown',e=>{
     if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyF','KeyQ','KeyE','KeyM','KeyR'].includes(e.code)&&screen!=='menu')e.preventDefault();
@@ -441,7 +481,9 @@ function boot(){
   });
   document.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='ShiftLeft'||e.code==='ShiftRight')focused=false;if(e.code==='KeyF'){interactionKeys.delete('KeyF');if(!tapDraw)shoot();}});
   window.addEventListener('blur',()=>{if(screen==='playing')pause();});document.addEventListener('visibilitychange',()=>{if(document.hidden&&screen==='playing')pause();});
-  window.addEventListener('pagehide',save);window.addEventListener('resize',()=>world.resize());
+  window.addEventListener('pagehide',save);
+  window.addEventListener('resize',()=>{resetLook();world.resize();});
+  document.addEventListener('fullscreenchange',resetLook);
   const status=document.createElement('output');status.id='game-status';status.hidden=true;document.body.append(status);let statusClock=0,hudClock=0,lastSafe=true;
   function diagnosticBoss(boss,view,origin){return {...boss.diagnostics(),origin,targets:(view?.targets||[]).map(t=>({kind:t.kind,headIndex:t.headIndex,active:t.active!==false,assist:boss.canAssist(t),radius:t.radius,position:t.group.position.toArray()}))};}
   function animate(now){
@@ -450,6 +492,7 @@ function boot(){
     if(toastTime>0){toastTime-=dt;if(toastTime<=0)$('toast').classList.remove('visible');}
     if(playing){
       campaign.stats.elapsed+=dt;cooldown=Math.max(0,cooldown-dt);ropeCooldown=Math.max(0,ropeCooldown-dt);recoil=Math.max(0,recoil-dt*3.5);
+      if(currentState===GameState.HEAVEN||exploration())updateLook(dt);
       if(currentState===GameState.HEAVEN)updateHeavenGameplay(dt);
       else if(currentState===GameState.FALLING)updateFalling(dt);
       else if(currentState===GameState.ENDING)updateEnding(dt);
@@ -461,7 +504,7 @@ function boot(){
         }else updateMovement(dt);
         if(draw){drawTime+=dt;if(charge()>=1&&!chargeReady){chargeReady=true;sound.ready();}}
         const strain=drawTime>2.6?Math.min((drawTime-2.6)*.0008,.006):0;
-        camera.rotation.set(pitch+(reducedMotion?0:Math.sin(time*24)*strain+Math.sin(time*53)*shake*.12),yaw+(reducedMotion?0:Math.cos(time*49)*shake*.09),reducedMotion?0:Math.sin(time*39)*shake*.025);
+        camera.rotation.set(pitch+(reducedMotion?0:Math.sin(time*24)*strain+Math.sin(time*53)*shake*.045),yaw+(reducedMotion?0:Math.cos(time*49)*shake*.032),reducedMotion?0:Math.sin(time*39)*shake*.012);
         camera.fov=THREE.MathUtils.damp(camera.fov,focused?49:BASE_FOV-charge()*7,6,dt);camera.updateProjectionMatrix();
         updateRegion();updateCombat(dt);
         accumulator+=dt;while(accumulator>=FIXED_STEP){stepArrows(FIXED_STEP);accumulator-=FIXED_STEP;}
