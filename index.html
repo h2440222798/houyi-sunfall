@@ -5,7 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#281b16" />
     <meta name="description" content="羿 · 射日。从天宫降入村庄，沿三路诛妖，射九日而留一日的神话探索游戏。" />
-    <title>羿 · 射日 | SUNFALL</title>
+    <title>后羿射日 | SUNFALL</title>
+    <link rel="preload" href="./art/cover.webp" as="image">
+    <link rel="preload" href="./art/title.webp" as="image">
+    <link rel="icon" href="./art/crow.webp">
   </head>
   <body>
     <canvas id="world" aria-label="后羿射日三维游戏场景"></canvas>
@@ -13,21 +16,30 @@
     <div id="fade-overlay" aria-hidden="true"></div>
     <div id="ui">
       <header class="topbar">
-        <div class="wordmark"><span class="brand-mark">羿</span><span>射日<small>S U N F A L L</small></span></div>
-        <div class="top-right"><span class="edition">山海行旅 <b>02</b></span><button id="fullscreen" class="icon-button" aria-label="全屏显示" title="全屏显示">⛶</button><button id="sound" class="icon-button" aria-label="关闭声音" title="声音开关（N）">声 <span>开</span></button><button id="menu-button" class="icon-button hidden" aria-label="暂停游戏">Ⅱ</button></div>
+        <div class="wordmark"><i></i><span>后羿射日<small>SUNFALL</small></span></div>
+        <div class="top-right">
+          <button id="sound" class="icon-button" aria-label="关闭声音" title="声音开关（N）">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="waves" d="M15 8q4 4 0 8 M18 5q7 7 0 14"/><path class="silent" d="m16 9 6 6m0-6-6 6"/></svg><span>开</span>
+          </button>
+          <button id="fullscreen" class="icon-button" aria-label="全屏显示" title="全屏显示">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>
+          </button>
+          <button id="menu-button" class="icon-button hidden" aria-label="暂停游戏"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16M16 4v16"/></svg></button>
+        </div>
       </header>
       <section id="menu" class="menu-screen">
+        <div class="cinders" aria-hidden="true"></div>
         <div class="menu-content">
-          <div class="eyebrow"><i></i> 山 海 之 间 · 神 话 重 生</div>
-          <h1>羿<span class="title-rule"></span><span class="title-small">射<br>日</span><span class="seal">上古</span></h1>
-          <p class="hero-line">天有十日。你有一弓。</p>
-          <p class="hero-copy">踏上焦土，执起神弓。<br>循三路，访故人。除妖，逐日，走回人间。</p>
-          <button id="start" class="primary"><span>启程 · 天宫受命</span><span class="button-arrow">↗</span></button>
-          <button id="continue" class="secondary hidden">继续旅程 <span>→</span></button><p id="save-summary" class="save-summary"></p>
-          <div class="menu-controls"><span><kbd>W A S D</kbd> 移动</span><span><kbd>鼠标</kbd> 瞄准</span><span><kbd>按住左键</kbd> 蓄力</span></div>
+          <div class="title-english"><i></i>SUNFALL<i></i></div>
+          <h1><img src="./art/title.webp" alt="后羿射日" width="2172" height="724"><span class="seal" aria-hidden="true">上古</span></h1>
+          <p class="hero-line">十日并出，万物焦枯。<br>挽弓射九日，留一日照山河。</p>
+          <div class="journey-actions">
+            <button id="continue" class="journey hidden">继续旅程</button>
+            <button id="start" class="journey"><span>启程 · 天宫受命</span></button>
+            <p id="save-summary" class="save-summary"></p>
+          </div>
         </div>
-        <div class="world-label"><span class="line"></span><p>人间村落<small>十日并出 · 归路尚在</small></p><span class="vertical-coordinates">北纬三十度 / 太古纪</span></div>
-        <footer class="menu-footer"><span>第一人称神话射箭体验</span><div><span class="chapter-active">序 <b>天宫</b></span><i></i><span>壹 <b>访村</b></span><i></i><span>贰 <b>山海</b></span><i></i><span>叁 <b>留日</b></span></div><span>建议使用电脑 · 连续世界</span></footer>
+        <div class="menu-controls"><span><kbd>W A S D</kbd> 移动</span><span><kbd>鼠标</kbd> 瞄准</span><span><kbd>按住左键</kbd> 蓄力</span></div>
       </section>
       <section id="hud" class="hidden">
         <div class="mission"><div id="chapter" class="eyebrow">壹 / 试弦</div><h2 id="objective">唤醒你的神弓</h2><p id="objective-copy">蓄力后，射中石坛上的三枚金色靶心。</p><div id="quest-status"></div></div>

@@ -1,3 +1,4 @@
+import {resource} from './assets.js';
 import {SCRIPT} from './story.js';
 
 const innerVoices=new Set(['landing','hubLanding','finaleHouyi','epilogue']);
@@ -17,7 +18,7 @@ export class Soundscape {
       const rumble=this.context.createOscillator();rumble.frequency.value=47;this.rumbleGain=this.context.createGain();this.rumbleGain.gain.value=.015;rumble.connect(this.rumbleGain);this.rumbleGain.connect(this.master);rumble.start();
       this.voiceGain=this.context.createGain();this.voiceGain.gain.value=1.8;this.voiceGain.connect(this.master);
       this.voiceLoading=Promise.all(Object.entries(SCRIPT).map(async([key,line])=>{
-        try{const response=await fetch(line.audio);if(!response.ok)throw new Error('Narration unavailable');this.voiceBuffers[key]=await this.context.decodeAudioData(await response.arrayBuffer());}
+        try{const response=await fetch(resource(line.audio));if(!response.ok)throw new Error('Narration unavailable');this.voiceBuffers[key]=await this.context.decodeAudioData(await response.arrayBuffer());}
         catch{ /* The exact subtitle remains available if an audio device or file fails. */ }
       }));
     }

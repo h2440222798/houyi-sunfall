@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import {World} from './world.js';
+import {seedRandom} from './carving.js';
 import {Soundscape} from './audio.js';
 import {GameState,Prologue,SCRIPT,EQUIP_SECONDS,HEAVEN_EDGE,BASE_FOV,fallingFov} from './story.js';
 import {TransitionManager} from './transition.js';
@@ -15,6 +16,13 @@ const $=id=>document.getElementById(id);
 const show=(id,visible=true)=>$(id).classList.toggle('hidden',!visible);
 const numeral=['〇','一','二','三','四','五','六','七','八','九','十'];
 const sound=new Soundscape();
+const sparks=seedRandom(6840);
+const embers=document.querySelector('.cinders');
+for(let i=0;i<68;i++){
+  const ember=document.createElement('b');
+  ember.style.cssText=`left:${sparks()*100}%;top:${48+sparks()*72}%;--size:${1.2+sparks()*3.2}px;--duration:${6+sparks()*10}s;animation-delay:-${sparks()*14}s`;
+  embers.append(ember);
+}
 let world;
 try{world=new World($('world'));}catch(error){show('fatal');$('fatal-message').textContent='当前浏览器未能启动 WebGL 场景，请使用启用硬件加速的 Chrome 或 Edge。';console.error(error);}
 if(world)boot();
@@ -26,7 +34,7 @@ function boot(){
   let bosses=new Map(),encounter=null,savedJourney=null,saveClock=0,saveUnavailable=false,finalNotified=false;
   let draw=false,drawTime=0,chargeReady=false,focused=false,cooldown=0,recoil=0,arrowType='normal',ropeCooldown=0;
   let inputMode='locked',dragging=false,dragX=0,dragY=0,assistance=true,tapDraw=false,peaceful=false,autoRun=false;
-  let time=0,frameTime=performance.now(),accumulator=0,yaw=0,pitch=.02,menuCameraTime=0;
+  let time=0,frameTime=performance.now(),accumulator=0,yaw=0,pitch=.02;
   const frameMetrics={frames:0,seconds:0,over50ms:0,maxMs:0};
   let narrativeTime=0,toastTime=0,shake=0,flash=0,damageFlash=0,hitMarker=0,dashTime=0,dashCooldown=0;
   let landingElapsed=2,landingSpoken=false,landingImpact=false,edgeGustPlayed=false,fallElapsed=0,fallStartY=2.1,footstepTime=0;
@@ -69,7 +77,7 @@ function boot(){
   }
   function refreshContinue(){
     try{savedJourney=readSave(localStorage);}catch{savedJourney=null;}
-    show('continue',!!savedJourney);$('continue').textContent=savedJourney?.completed?'重读结局':'继续旅程 →';
+    show('continue',!!savedJourney);$('continue').textContent=savedJourney?.completed?'重读结局':'继续旅程';
     $('save-summary').textContent=savedJourney?`已除 ${savedJourney.slainCount} / 3 妖 · 已落 ${savedJourney.fallen.length} / 9 日 · 自动保存`:'';
     $('start').querySelector('span').textContent=savedJourney?'重新启程 · 重置旅程':'启程 · 天宫受命';
   }
@@ -93,7 +101,8 @@ function boot(){
       currentState=GameState.EXPLORE;camera.position.copy(campaign.position);world.constrainPosition(camera.position);yaw=campaign.yaw;pitch=campaign.pitch;sound.setEnvironment('earth');fade.reveal();
       if(campaign.completed){finishEnding();return;}
       toast('续上归路 · M 查看地图，E 与村民交谈',4);
-    }else{currentState=GameState.HEAVEN;world.enterHeaven();camera.position.set(0,2.1,9);yaw=0;pitch=.025;sound.setEnvironment('heaven');}
+    }else{currentState=GameState.HEAVEN;world.enterHeaven();
+      $('heaven-guide').innerHTML='<kbd>WASD / R</kbd> 移动至祭坛中央 <span>·</span> <kbd>鼠标</kbd> 环顾 <span>·</span> <kbd>Esc</kbd> 暂停';camera.position.set(0,2.1,9);yaw=0;pitch=.025;sound.setEnvironment('heaven');}
     camera.rotation.set(pitch,yaw,0);camera.fov=BASE_FOV;camera.updateProjectionMatrix();show('hud');show('menu-button');updateMission();updateStats();requestCapture();
   }
   function menu(){
@@ -127,7 +136,7 @@ function boot(){
     if(screen!=='playing'||!exploration()||landingElapsed<1.65)return;
     const npc=nearbyNpc(camera.position);if(!npc)return;
     const reports=campaign.talk(npc.id);screen='dialog';clearInput();clearSubtitle();releaseCapture();sound.quiet(true);show('dialog');show('input-hint',false);
-    $('dialog-name').textContent=npc.name;
+    $('dialog').dataset.person=npc.id;$('dialog-name').textContent=npc.name;
     const nextRegion=campaign.nextRegion;
     const unfinished=REGIONS.filter(r=>!campaign.quests[r.id].slain);
     const elderFollowup=unfinished.length?`这份恩情，村人都记得。${unfinished.map(r=>`${r.name}仍有${r.boss}`).join('，')}，愿少侠平安归来。`:'三凶已平，人间却仍在烈日之下。去野外寻金乌吧，归路一直在这里。';
@@ -143,7 +152,7 @@ function boot(){
     show('heaven-guide',currentState===GameState.HEAVEN);show('special-arrow',!heaven&&!final);show('drop-guide',!heaven&&!final);
     for(const selector of ['.sun-status','.bottom-hud','.key-guide'])document.querySelector(selector).classList.toggle('hidden',heaven||final);
     show('quest-status',!heaven&&!final);show('waypoint-guide',!heaven&&!final);show('boss-status',false);show('boss-direction',false);show('npc-prompt',false);
-    if(heaven){$('chapter').textContent='序 / 天宫受命';$('objective').textContent='步入祭坛中央';$('objective-copy').textContent='沿石板向前，走入冷光环绕的圆环。';}
+    if(heaven){$('chapter').textContent='序 / 天宫受命';$('objective').textContent='步入祭坛中央';$('objective-copy').textContent='循石阶前行，踏入金乌日轮。';}
     else if(final){$('chapter').textContent='终 / 留一日';$('objective').textContent='最后一箭';$('objective-copy').textContent='最后的金乌，落在人间。';}
     else{
       $('chapter').textContent=campaign.ready?'归 / 第十日':isVillage(camera.position)?'人间 / 有穷村':encounter?`山海 / ${encounter.region.name}`:'山海 / 荒野';
@@ -392,7 +401,7 @@ function boot(){
     $('fade-overlay').style.backgroundColor='#000';$('fade-overlay').style.opacity=1;$('ending-copy').textContent=SCRIPT.epilogue.text;
     $('result-shots').textContent=campaign.stats.shots;$('result-accuracy').textContent=`${Math.round(campaign.stats.hits/Math.max(1,campaign.stats.shots)*100)}%`;$('result-time').textContent=`${Math.floor(campaign.stats.elapsed/60)}:${String(Math.floor(campaign.stats.elapsed%60)).padStart(2,'0')}`;sound.quiet(true);
   }
-  function toggleSound(){const muted=sound.toggle();$('sound').querySelector('span').textContent=muted?'关':'开';$('sound').setAttribute('aria-label',muted?'开启声音':'关闭声音');}
+  function toggleSound(){const muted=sound.toggle();$('sound').classList.toggle('muted',muted);$('sound').querySelector('span').textContent=muted?'关':'开';$('sound').setAttribute('aria-label',muted?'开启声音':'关闭声音');}
   $('start').addEventListener('click',()=>startJourney(false));$('continue').addEventListener('click',()=>startJourney(true));$('resume').addEventListener('click',resume);$('restart').addEventListener('click',respawn);$('menu-button').addEventListener('click',()=>pause());$('back').addEventListener('click',menu);$('end-back').addEventListener('click',menu);
   $('close-map').addEventListener('click',()=>closePanel('map-panel'));$('close-dialog').addEventListener('click',()=>closePanel('dialog'));
   for(const button of $('map-destinations').children)button.addEventListener('click',()=>{campaign.setWaypoint(button.dataset.waypoint);updateMap();save();});
@@ -465,11 +474,11 @@ function boot(){
         $('bow-label').textContent=chargeReady?'满弓 · 松弦放箭':`彤弓 · ${ARROW_TYPES[arrowType].label}`;
       }
       if(narrativeTime>0){narrativeTime-=dt;if(narrativeTime<=0)clearSubtitle();}
-    }else if(screen==='menu'){menuCameraTime+=dt;camera.position.set(10+Math.sin(menuCameraTime*.07)*3,6.8,23);camera.lookAt(-3,6,-24);world.syncSuns(suns,time);}
+    }
     if(moving){shake=Math.max(0,shake-dt*.65);flash=Math.max(0,flash-dt*.6);damageFlash=Math.max(0,damageFlash-dt*1.1);hitMarker=Math.max(0,hitMarker-dt*4);}
     $('hit-flash').style.opacity=flash;$('damage-flash').style.opacity=damageFlash;$('hit-marker').style.opacity=hitMarker;
-    world.update(moving?dt:0,time,{cool:campaign.fallen.length/9,cold:campaign.ready?1:0,renewal:ending.renewal,charge:currentState===GameState.ENDING?ending.cinematicDraw:charge(),drawTime,speed:velocity.length(),playing:screen!=='menu'&&screen!=='complete',recoil,celestial:{beat:prologue.beat,claim:prologue.claimProgress,equipProgress:prologue.elapsed/EQUIP_SECONDS,hasBow:prologue.hasBow}});
-    world.render();statusClock+=dt;
+    if(screen!=='menu')world.update(moving?dt:0,time,{cool:campaign.fallen.length/9,cold:campaign.ready?1:0,renewal:ending.renewal,charge:currentState===GameState.ENDING?ending.cinematicDraw:charge(),drawTime,speed:velocity.length(),playing:screen!=='menu'&&screen!=='complete',recoil,celestial:{beat:prologue.beat,claim:prologue.claimProgress,equipProgress:prologue.elapsed/EQUIP_SECONDS,hasBow:prologue.hasBow}});
+    if(screen!=='menu')world.render();statusClock+=dt;
     if(statusClock>.25){statusClock=0;status.textContent=JSON.stringify({elapsed:+campaign.stats.elapsed.toFixed(2),performance:{...frameMetrics,frameMs:+(rawDt*1000).toFixed(1)},screen,state:currentState,beat:prologue.beat,hasBow:exploration()||prologue.hasBow,claim:Math.round(prologue.claimProgress*100),fade:fade.phase,heavenLoaded:!!world.heaven,shots:campaign.stats.shots,hits:campaign.stats.hits,fallen:campaign.fallen,slain:campaign.slainCount,reported:campaign.reportedCount,quests:campaign.quests,health:campaign.health,maxHealth:campaign.maxHealth,charge:Math.round(charge()*100),input:inputMode,position:[+camera.position.x.toFixed(2),+camera.position.z.toFixed(2)],cameraY:+camera.position.y.toFixed(2),yaw:+yaw.toFixed(3),pitch:+pitch.toFixed(3),fov:camera.fov,arrowType,ropeCooldown,practice:peaceful,autoRun,safe:isVillage(camera.position),nearbyNpc:nearbyNpc(camera.position)?.id||null,waypoint:campaign.waypointId,region:encounter?.region.id||null,boss:encounter?diagnosticBoss(encounter.boss,world.bossView,encounter.origin):null,suns:suns.suns.map(s=>({index:s.index,state:s.state,position:world.suns[s.index].group.position.toArray(),radius:world.suns[s.index].radius})),birds:suns.activeBirds.map(s=>({index:s.index,...diagnosticBoss(s.boss,world.jinwuViews.get(s.index),s.origin)})),warnings:suns.warnings,ending:{ready:campaign.ready,phase:ending.phase,draw:ending.cinematicDraw,shotsAllowed:fireAllowed(),bowDropped:ending.bowDropped,renewal:ending.renewal,completed:campaign.completed},saveAvailable:!saveUnavailable});}
   }
   refreshContinue();show('crosshair');world.targetGroup.visible=false;requestAnimationFrame(animate);
