@@ -60,6 +60,6 @@ jobs:
           VIBEHUB_TOKEN: ${{ secrets.VIBEHUB_PROJECT_TOKEN }}
         run: |
           "$HOME/.local/bin/vibehub" update \
-            --slug houyi-sunfall \
+            --slug houyi-sunfall-hxq \
             --dir dist \
             --note-file "$RUNNER_TEMP/vibehub-release-note.txt"
